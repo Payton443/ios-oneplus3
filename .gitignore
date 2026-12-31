@@ -18,6 +18,8 @@ logs/
 *.ipsw
 *.dmg
 *.img
+# ...except the OnePlus 3 stock boot image the shim build packs against (user's own dump)
+!board/oneplus3/stock-boot.img
 *.simg
 *.shadow
 *.bundle

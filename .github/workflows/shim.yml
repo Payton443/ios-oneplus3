@@ -1,0 +1,34 @@
+name: shim
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "shim/**"
+      - "tools/mkboot-v0.sh"
+      - "board/**"
+      - ".github/workflows/shim.yml"
+
+jobs:
+  build:
+    # macos-13 is x86_64: this account's runners reject the arm64 macos-14 config
+    runs-on: macos-13
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          brew install aarch64-elf-gcc aarch64-elf-binutils
+          aarch64-elf-gcc --version | head -1
+
+      - name: Build shim
+        run: |
+          WDT_SECS=0 bash shim/build-oneplus3.sh board/oneplus3/stock-boot.img
+          ls -la shim/out/oneplus3-boot.img shim/out/oneplus3/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oneplus3-boot
+          path: shim/out/oneplus3-boot.img
+          if-no-files-found: error
