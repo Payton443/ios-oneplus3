@@ -2,8 +2,9 @@
 """Build the minimal Apple Device Tree that the SWEET xnu needs to boot.
 
 Only what the early boot path actually reads (see NOTES.md); every MMIO
-address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem] [--pixel1]
+address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem] [--pixel1] [--oneplus3]
 --pixel1: Google Pixel 1 (sailfish, MSM8996) presented as an iPhone 8 instead.
+--oneplus3: OnePlus 3 (A3000, MSM8996 v3) presented as an iPhone 8 instead.
 """
 import hashlib, os, struct, sys
 
@@ -45,6 +46,27 @@ PIXEL1 = dict(
     # MPIDR, cluster, max clock: 2 x 1.6 GHz + 2 x 2.15 GHz Kryo
     cpus=[(0x0, 0, 1593600000), (0x1, 0, 1593600000),
           (0x100, 1, 2150400000), (0x101, 1, 2150400000)],
+    dt_name='google,sailfish',
+)
+
+# OnePlus 3 (A3000, MSM8996 v3 + PMI8996), from the live FDT dumped in TWRP
+# (oneplus3-port/device-dump/info/devicetree.tar) and the downstream kernel:
+#   /memory: 0x40000000+0xc0000000 and 0x1_00000000+0xbd8c0000 (6 GB)
+#   /soc/interrupt-controller@09bc0000: reg 0x9bc0000+0x10000, 0x9c00000+0x100000
+#   /soc/ufshc@624000: reg 0x624000+0x2500
+#   /soc/timer: clock-frequency 19.2 MHz, virtual timer PPI 11 -> INTID 16+11=27
+#   /reserved-memory/cont_splash_mem@83401000: 0x83401000+0x23ff000
+#   /cpus/cpu@0,1,100,101: MPIDR 0x0,0x1,0x100,0x101 (2x1.5936 + 2x2.1504 GHz)
+ONEPLUS3 = dict(
+    phys_base=0x100000000, mem_size=0xbd8c0000,  # upper DDR bank (no DT carve-outs above 4G)
+    gicd=0x9bc0000, gicr=0x9c00000, gicr_stride=0x40000,
+    vtimer=27,
+    fb=0x83401000, fb_size=0x23ff000, fb_w=1080, fb_h=1920, fb_bpp=24,
+    fb_kickoff=0x90201c,  # same MDSS MDP CTL0 START as sailfish (same SoC)
+    ufs=0x624000, ufs_size=0x2500,
+    cpus=[(0x0, 0, 1593600000), (0x1, 0, 1593600000),
+          (0x100, 1, 2150400000), (0x101, 1, 2150400000)],
+    dt_name='oneplus,oneplus3',
 )
 
 BOOT_MANIFEST_HASH = hashlib.sha384(b'sweet boot manifest').digest()
@@ -85,13 +107,15 @@ def node(name, props=(), children=()):
     return n
 
 
-def build(seed=None, qemu=False, highmem=False, pixel1=False):
+def build(seed=None, qemu=False, highmem=False, pixel1=False, oneplus3=False):
     """qemu=True: same tree, but with QEMU virt's GIC addresses and CNTFRQ (tools/qemu-sweet.py)."""
     phys_base, mem_size = (HIGH_PHYS_BASE, HIGH_MEM_SIZE) if highmem else (PHYS_BASE, MEM_SIZE)
     gicd, gicr, timebase = (QEMU_GICD, QEMU_GICR, QEMU_TIMEBASE) if qemu else (GICD, GICR, TIMEBASE)
     vtimer = QEMU_VTIMER_INTID if qemu else VTIMER_INTID
-    if pixel1:
-        P = PIXEL1
+    # P is set for the MSM8996 boards (Pixel 1 / OnePlus 3): same SoC family,
+    # same iPhone 8 identity, different board constants.
+    P = PIXEL1 if pixel1 else ONEPLUS3 if oneplus3 else None
+    if P:
         phys_base, mem_size, gicd, gicr, vtimer = P['phys_base'], P['mem_size'], P['gicd'], P['gicr'], P['vtimer']
     seed = seed if seed is not None else os.urandom(64)
     phandle = iter(range(1, 1000))
@@ -116,7 +140,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
         # from /chosen, the pixel size from IOMobileFramebuffer. Scale 0 makes
         # SpringBoard's FBSDisplayMode "infxinf@0x" invalid. 1080x2400 @3x =
         # 360x800 points (like iPhone X class devices); iPhone 8: 750x1334 @2x.
-        ('display-scale', u32(2 if pixel1 else 3)),
+        ('display-scale', u32(2 if P else 3)),
         # XNU derives IOPlatformUUID (gethostuuid) from these on arm; without
         # them CFPreferences cannot use kCFPreferencesCurrentHost (no ByHost
         # files), so e.g. DataMigration never records LastSystemVersion and
@@ -152,7 +176,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
     # QEMU retains its original single-CPU tree: its MPIDRs differ from sweet.
     cpu_nodes = []
     for core in range(1 if qemu else 8):
-        if pixel1:
+        if P:
             break
         cpu_nodes.append(node(f'cpu{core}', [
             ph(),
@@ -175,7 +199,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
             ('fixed-frequency', u32(timebase)),
         ]))
     # Pixel 1: 2 + 2 Kryo (same core, different clocks) as one SMP cluster too.
-    for core, (mpidr, cluster, hz) in enumerate(PIXEL1['cpus'] if pixel1 else []):
+    for core, (mpidr, cluster, hz) in enumerate(P['cpus'] if P else []):
         cpu_nodes.append(node(f'cpu{core}', [
             ph(),
             ('device_type', cstr('cpu')),
@@ -204,7 +228,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
         ('interrupt-controller', b''),
         ('virtual-timer-intid', u32(vtimer)),
         ('reg', u64(gicd - SOC_BASE, GICD_SIZE, gicr - SOC_BASE, GICR_SIZE)),
-    ] + ([('redistributor-stride', u32(PIXEL1['gicr_stride']))] if pixel1 else []))
+    ] + ([('redistributor-stride', u32(P['gicr_stride']))] if P else []))
     arm_io = node('arm-io', [
         ph(),
         ('device_type', cstr('sweet-io')),
@@ -225,8 +249,8 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
             ph(),
             ('device_type', cstr('display-subsystem')),
             ('compatible', cstr('sweet,display')),
-            ('canvas-width', u32(750 if pixel1 else 1125)),
-            ('canvas-height', u32(1334 if pixel1 else 2436)),
+            ('canvas-width', u32(750 if P else 1125)),
+            ('canvas-height', u32(1334 if P else 2436)),
         ])] + ([
         # Wi-Fi (bsd/dev/sailfish_wlan.c, QCA6174 on PCIe): launchd starts
         # wifid only if the tree has a node named wlan; SailfishWLAN (the
@@ -235,7 +259,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
             ph(),
             ('device_type', cstr('wlan')),
             ('compatible', cstr('wlan-pcie,sailfish')),
-        ])] if pixel1 else []))
+        ])] if P else []))
 
     fbcon = node('sweet-fbcon', [
         ph(),
@@ -244,8 +268,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
         ('height', u32(FB_H)),
         ('stride', u32(FB_STRIDE)),
     ])
-    if pixel1:
-        P = PIXEL1
+    if P:
         fbcon = node('sweet-fbcon', [
             ph(),
             ('reg', u64(P['fb'], P['fb_size'])),
@@ -261,7 +284,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
     ufs = node('sweet-ufs', [
         ph(),
         ('compatible', cstr('qcom,ufshc')),
-        ('reg', u64(PIXEL1['ufs'], PIXEL1['ufs_size']) if pixel1 else u64(UFS, UFS_SIZE)),
+        ('reg', u64(P['ufs'], P['ufs_size']) if P else u64(UFS, UFS_SIZE)),
     ])
 
     # pmap_compute_max_asids requires the node even when no overrides are set.
@@ -275,12 +298,12 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
     buttons = node('buttons', [
         ph(),
         ('button-names', cstr('volup') + cstr('voldown') + cstr('hold')),
-        ('home-button-type', u32(1 if pixel1 else 2)),  # iPhone 8: Home button
+        ('home-button-type', u32(1 if P else 2)),  # iPhone 8: Home button
         ('opposed-power-vol-buttons', u32(1)),
     ])
 
-    product_props = d22ap_product(D20AP_ADT if pixel1 else D22AP_ADT)
-    if pixel1 and product_props:
+    product_props = d22ap_product(D20AP_ADT if P else D22AP_ADT)
+    if P and product_props:
         # The Pixel panel is sRGB, and with "P3" iOS picks deep-color snapshot
         # surfaces (MaterialKit b3a8, CA w30r) that CoreAnimation's CPU renderer
         # cannot draw into: the dock / App Library backgrounds stayed white.
@@ -292,10 +315,10 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
     # hw.model/hw.target (D22AP), model is hw.machine/hw.product
     # (iPhone10,3). 'xiaomi,sweet' stays for SweetPlatformExpert matching.
     # Pixel 1 keeps 'xiaomi,sweet' for the same kernel matching (one platform expert).
-    ident = (('D20AP', 'iPhone10,1', 'D20', 'google,sailfish', 'qcom,msm8996') if pixel1 else
+    ident = (('D20AP', 'iPhone10,1', 'D20', P['dt_name'], 'qcom,msm8996') if P else
              ('D22AP', 'iPhone10,3', 'D22', 'xiaomi,sweet', 'qcom,sm7150'))
     compat = cstr(ident[0]) + cstr(ident[1]) + cstr('xiaomi,sweet')
-    if pixel1:
+    if P:
         compat += cstr(ident[3])
     return node('device-tree', [
         ph(),
@@ -310,7 +333,8 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
 
 
 if __name__ == '__main__':
-    root = build(qemu='--qemu' in sys.argv, highmem='--highmem' in sys.argv, pixel1='--pixel1' in sys.argv)
+    root = build(qemu='--qemu' in sys.argv, highmem='--highmem' in sys.argv,
+                 pixel1='--pixel1' in sys.argv, oneplus3='--oneplus3' in sys.argv)
     blob = adt.serialize(root)
     open(sys.argv[1], 'wb').write(blob)
     if '--dump' in sys.argv:

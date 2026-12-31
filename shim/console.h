@@ -6,6 +6,12 @@
 #define FB_W		1080
 #define FB_H		1920
 #define FB_BPP		3		/* RGB888, YSTRIDE 0xca8 */
+#elif defined(ONEPLUS3)
+/* OnePlus 3 live DT: /reserved-memory/cont_splash_mem@83401000 = 0x83401000+0x23ff000 */
+#define FB_BASE		0x83401000UL
+#define FB_W		1080
+#define FB_H		1920
+#define FB_BPP		3		/* RGB888, same MDP unpack as sailfish */
 #else
 #define FB_BASE		0x9c000000UL	/* reserved-memory cont_splash_region */
 #define FB_W		1080

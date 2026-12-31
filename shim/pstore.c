@@ -7,7 +7,12 @@
  */
 #include "pstore.h"
 
+#ifdef ONEPLUS3
+/* OnePlus 3 live DT: /reserved-memory/ramoops_mem@ac000000 = 0xac000000+0x200000 */
+#define PRZ_BASE	0xac000000UL
+#else
 #define PRZ_BASE	0x83540000UL
+#endif
 #define PRZ_DATA_MAX	(0x80000UL - 12)
 #define PRZ_SIG		0x43474244U	/* "DBGC" */
 

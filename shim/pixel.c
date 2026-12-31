@@ -10,6 +10,12 @@
 #include "pstore.h"
 
 #define PSCI_SYSTEM_RESET	0x84000009UL
+#ifdef ONEPLUS3
+#define SHIM_BANNER	"ONEPLUS3 SHIM: loader\n"
+#else
+#define SHIM_BANNER	"PIXEL1 SHIM: loader\n"
+#endif
+
 #define APSS_WDT		0x9830000UL	/* qcom,wdt@9830000, 32768 Hz ticks */
 #define WDT_RST			0x04
 #define WDT_EN			0x08
@@ -54,7 +60,7 @@ void shim_main(uint64_t dtb)
 	__asm__ volatile("dsb sy" ::: "memory");
 
 	plog_init();
-	plog_str("PIXEL1 SHIM: loader\n");
+	plog_str(SHIM_BANNER);
 	plog_hex("WDT_EN was", wdt_en);
 	plog_hex("WDT_BITE", wdt_bite);
 	plog_hex("DTB", dtb);
