@@ -8,8 +8,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        label: [macos-13, macos-14, macos-15, macos-15-intel, macos-14-large, macos-26]
+        label: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.label }}
     timeout-minutes: 10
     steps:
-      - run: uname -a; sw_vers; xcodebuild -version || true
+      - run: uname -a; sw_vers; ls -d /Applications/Xcode*.app; xcodebuild -version || true; xcrun --find iig || true
