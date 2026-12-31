@@ -5,11 +5,25 @@ on:
 
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        label: [macos-15, macos-15-intel, macos-26]
-    runs-on: ${{ matrix.label }}
-    timeout-minutes: 10
+    runs-on: macos-15-intel
+    timeout-minutes: 25
     steps:
-      - run: uname -a; sw_vers; ls -d /Applications/Xcode*.app; xcodebuild -version || true; xcrun --find iig || true
+      - name: brew timing
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          date +%T
+          brew --version | head -1
+          brew install jq 2>&1 | tail -5
+          date +%T
+
+      - name: clang cross
+        run: |
+          printf 'int f(int x){return x+1;}\nvoid _start(void){f(1);}\n' > /tmp/t.c
+          xcrun -sdk macosx clang -target aarch64-none-elf -ffreestanding -nostdlib -c /tmp/t.c -o /tmp/t.o && echo COMPILE_OK
+          xcrun -sdk macosx clang -target aarch64-none-elf -nostdlib -static -fuse-ld=lld /tmp/t.o -o /tmp/t.elf 2>&1 | tail -3 || true
+          ls -la /tmp/t.elf 2>/dev/null || echo NO_LINK
+          xcrun -f ld.lld 2>/dev/null || echo xcrun_no_ldlld
+          ls /Applications/Xcode*.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ | grep -i lld || echo no_lld_in_xcode
