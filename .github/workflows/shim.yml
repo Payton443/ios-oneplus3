@@ -11,8 +11,9 @@ on:
 
 jobs:
   build:
-    # macos-13 is x86_64: this account's runners reject the arm64 macos-14 config
-    runs-on: macos-13
+    # macos-13 is retired and macos-14 is rejected for this account;
+    # macos-15-intel is the remaining x86_64 image.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
