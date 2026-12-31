@@ -9,11 +9,16 @@ on:
       - "board/**"
       - ".github/workflows/shim.yml"
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_ANALYTICS: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
 jobs:
   build:
-    # macos-13 is retired and macos-14 is rejected for this account;
-    # macos-15-intel is the remaining x86_64 image.
-    runs-on: macos-15-intel
+    # macos-15 (arm64) has the arm64_sequoia bottle for aarch64-elf-gcc;
+    # the x86_64 sequoia image would build gcc from source.
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
