@@ -8,12 +8,19 @@
 #include "pstore.h"
 
 #ifdef ONEPLUS3
-/* OnePlus 3 live DT: /reserved-memory/ramoops_mem@ac000000 = 0xac000000+0x200000 */
-#define PRZ_BASE	0xac000000UL
+/*
+ * OnePlus 3 live DT: ramoops_region@ac000000 = 0xac000000+0x200000.
+ * fs/pstore/ram.c puts the dmesg dump records first (dump_mem_sz 0x80000 =
+ * 4 x 0x20000), then the 1 MiB console zone, which is the one persistent_ram
+ * preserves across Android boots: writing a valid "DBGC" record here makes
+ * Android's /sys/fs/pstore/console-ramoops start with this text.
+ */
+#define PRZ_BASE	0xac080000UL
+#define PRZ_DATA_MAX	(0x100000UL - 12)
 #else
 #define PRZ_BASE	0x83540000UL
-#endif
 #define PRZ_DATA_MAX	(0x80000UL - 12)
+#endif
 #define PRZ_SIG		0x43474244U	/* "DBGC" */
 
 #define PRZ_W(off)	(*(volatile uint32_t *)(PRZ_BASE + (off)))
