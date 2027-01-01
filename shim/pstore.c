@@ -23,6 +23,35 @@
 
 static uint32_t pos;
 
+static uint32_t prev_start, prev_size, prev_valid;
+
+void plog_snapshot(void)
+{
+	uint32_t sig = PRZ_SIG_, s = PRZ_START, n = PRZ_SIZE;
+
+	prev_valid = sig == PRZ_SIG && n > 0 && n <= PRZ_DATA_MAX && s <= PRZ_DATA_MAX;
+	prev_start = s;
+	prev_size = n;
+}
+
+uint32_t plog_prev_len(void)
+{
+	return prev_valid ? prev_size : 0;
+}
+
+/* i = 0 is the oldest byte; a wrapped ring starts at prev_start. */
+char plog_prev_at(uint32_t i)
+{
+	uint32_t off = i;
+
+	if (prev_size >= PRZ_DATA_MAX) {
+		off = prev_start + i;
+		if (off >= PRZ_DATA_MAX)
+			off -= PRZ_DATA_MAX;
+	}
+	return (char)*(volatile uint8_t *)(PRZ_BASE + 12 + off);
+}
+
 void plog_init(void)
 {
 	pos = 0;

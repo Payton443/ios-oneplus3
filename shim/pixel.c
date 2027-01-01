@@ -24,6 +24,71 @@
 
 #define rsr(r) ({ uint64_t _v; __asm__ volatile("mrs %0, " r : "=r"(_v)); _v; })
 
+/*
+ * Show the tail of the record the previous boot left in the pstore zone
+ * (shim banner + XNU early log). When the kernel dies before its framebuffer
+ * console takes over, this screen is the only way to read where it stopped.
+ */
+#define DUMP_LINES	64
+#define DUMP_COLS	40
+
+static char dump_ring[DUMP_LINES][DUMP_COLS + 1];
+static int dump_next, dump_count;
+
+static void dump_add(const char *s)
+{
+	int i;
+
+	for (i = 0; i < DUMP_COLS && s[i]; i++)
+		dump_ring[dump_next][i] = s[i];
+	dump_ring[dump_next][i] = 0;
+	if (++dump_next == DUMP_LINES)
+		dump_next = 0;
+	if (dump_count < DUMP_LINES)
+		dump_count++;
+}
+
+static void dump_print(void)
+{
+	int k = dump_next - dump_count;
+
+	if (k < 0)
+		k += DUMP_LINES;
+	for (int i = 0; i < dump_count; i++) {
+		con_line(dump_ring[k]);
+		if (++k == DUMP_LINES)
+			k = 0;
+	}
+}
+
+static void dump_prev_log(void)
+{
+	char cur[DUMP_COLS + 1];
+	int col = 0;
+	uint32_t n = plog_prev_len();
+
+	dump_next = dump_count = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		char c = plog_prev_at(i);
+
+		if (c == '\r')
+			continue;
+		if (c == '\n' || col == DUMP_COLS) {
+			cur[col] = 0;
+			dump_add(cur);
+			col = 0;
+			if (c == '\n')
+				continue;
+		}
+		cur[col++] = c >= 0x20 && c < 0x7f ? c : '?';
+	}
+	if (col) {
+		cur[col] = 0;
+		dump_add(cur);
+	}
+	dump_print();
+}
+
 static inline uint32_t rd32(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr32(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
 
@@ -59,16 +124,26 @@ void shim_main(uint64_t dtb)
 	wr32(APSS_WDT + WDT_EN, 0);
 	__asm__ volatile("dsb sy" ::: "memory");
 
+	plog_snapshot();
+
+	con_clear(0);
+#ifdef ONEPLUS3
+	con_str("SHIM", "oneplus3 (A3000) loader");
+#else
+	con_str("SHIM", "pixel1 (sailfish) loader");
+#endif
+	if (plog_prev_len() != 0) {
+		con_str("PREV", "log of the previous boot:");
+		dump_prev_log();
+	}
+	con_skip();
+
 	plog_init();
 	plog_str(SHIM_BANNER);
 	plog_hex("WDT_EN was", wdt_en);
 	plog_hex("WDT_BITE", wdt_bite);
 	plog_hex("DTB", dtb);
 	plog_hex("PAYLOAD", (uintptr_t)_end);
-
-	con_clear(0);
-	con_str("SHIM", "pixel1 (sailfish) loader");
-	con_skip();
 	/*
 	 * Re-arm the watchdog for the kernel (bite WDT_SECS after this): a hang
 	 * then ends in a warm reset that keeps RAM, so the kernel's early log
