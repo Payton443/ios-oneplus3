@@ -1,0 +1,40 @@
+name: iosroot
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/rootfs.yml'
+      - 'tools/ci-mkrootfs.sh'
+      - 'tools/mkiosroot-mac.sh'
+      - 'tools/sweet-root-tweaks.py'
+      - 'tools/remotezip.py'
+      - 'tools/wallpaper-heic2png.sh'
+      - 'tools/adt.py'
+jobs:
+  iosroot:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build iOS 16 root image
+        run: |
+          set -o pipefail
+          sudo -E bash tools/ci-mkrootfs.sh "$GITHUB_WORKSPACE/work" 2>&1 | tee work.log
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-log
+          path: work.log
+          retention-days: 5
+      - name: Upload root image parts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios16-root
+          path: |
+            work/out/ios16-root.img.gz.part-*
+            work/out/d20ap.adt
+            work/SHA256SUMS
+          compression-level: 0
+          retention-days: 5
