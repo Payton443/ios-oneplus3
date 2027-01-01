@@ -1,0 +1,13 @@
+name: probe-space
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: macos-15
+    steps:
+      - name: Disk and toolchain probe
+        run: |
+          sw_vers
+          df -h /
+          du -sh /Applications/Xcode*.app /Library/Developer/CoreSimulator 2>/dev/null
+          which hdiutil ditto fsck_hfs mkfs_hfs 2>/dev/null
+          python3 --version
