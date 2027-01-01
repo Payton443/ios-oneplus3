@@ -54,9 +54,12 @@ jobs:
           git -C dxb checkout -q FETCH_HEAD
           # 12.5-14.3 use the top-level patches dir; ours go next to blacktop's
           cp xnu/patches/*.patch xnu/patches/*.sh dxb/patches/
-          # libfirehose_kernel is built arm64e-only; the SWEET kernel is plain arm64
-          sed -i '' 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64e arm64" VALID_ARCHS="x86_64 arm64e arm64"/' dxb/build.sh
-          grep -c 'VALID_ARCHS="x86_64 arm64e arm64"' dxb/build.sh
+          # libfirehose_kernel and friends are built with Xcode's default CPU
+          # (ARMv8.1 LSE atomics: ldadd/ldset/cas...), which the MSM8996 Kryo
+          # (ARMv8.0) traps as an undefined instruction. Build everything plain
+          # arm64 for -mcpu=kryo, as tools/xnu-build-local.sh does.
+          sed -i '' 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="arm64" VALID_ARCHS="arm64" OTHER_CFLAGS='"'"'$(inherited) -mcpu=kryo'"'"'/' dxb/build.sh
+          grep -c "OTHER_CFLAGS='\$(inherited) -mcpu=kryo'" dxb/build.sh
           ls dxb/patches
 
       - name: Deps
