@@ -16,6 +16,17 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+      - name: Install lzfse (for tools/adt.py unwrap)
+        run: |
+          set -e
+          export PATH="/opt/homebrew/bin:$PATH" HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew install lzfse || {
+            git clone --depth 1 https://github.com/lzfse/lzfse.git /tmp/lzfse
+            cmake -S /tmp/lzfse -B /tmp/lzfse/build -DCMAKE_BUILD_TYPE=Release
+            cmake --build /tmp/lzfse/build -j4
+            sudo cp /tmp/lzfse/build/src/lzfse /usr/local/bin/lzfse
+          }
+          which lzfse || ls -la /opt/homebrew/bin/lzfse /usr/local/bin/lzfse
       - name: Build iOS 16 root image
         run: |
           set -o pipefail
