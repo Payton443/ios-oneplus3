@@ -1,0 +1,73 @@
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:15:10.111872300 +0800
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:15:32.131495800 +0800
+@@ -886,21 +886,57 @@
+ 				probe_swap = swapid;
+ 				uintptr_t surf = s->kernelAddress();
+ 				if (surf != 0) {
+-					static const uint32_t rows[3] = { 300, 700, 1100 };
+-					for (unsigned r = 0; r < 3; r++) {
+-						const uint32_t *row = (const uint32_t *)(surf + (uintptr_t)rows[r] * s->bytesPerRow);
+-						uint32_t bestx = 0, bestd = 0;
+-						for (uint32_t x = 8; x < 742; x++) {
+-							uint32_t a2 = row[x - 4], b2 = row[x + 4];
+-							uint32_t d = 0;
+-							for (unsigned sh = 0; sh < 32; sh += 8) {
+-								int v = (int)((b2 >> sh) & 0xff) - (int)((a2 >> sh) & 0xff);
+-								d += (uint32_t)(v < 0 ? -v : v);
++					const uint32_t W = s->width, H = s->height, bpr = s->bytesPerRow;
++					static uint32_t colscore[750];
++					for (uint32_t x = 0; x < 750; x++) {
++						colscore[x] = 0;
++					}
++					for (uint32_t y = 0; y < H; y += 2) {
++						const uint32_t *row = (const uint32_t *)(surf + (uintptr_t)y * bpr);
++						uint32_t prev = row[0];
++						for (uint32_t x = 1; x < W; x++) {
++							uint32_t p = row[x];
++							uint32_t a2 = p ^ prev;
++							colscore[x] += (a2 & 0xff) + ((a2 >> 8) & 0xff) + ((a2 >> 16) & 0xff);
++							prev = p;
++						}
++					}
++					uint32_t t1 = 0, t2 = 0, t3 = 0, x1 = 0, x2 = 0, x3 = 0;
++					for (uint32_t x = 1; x < W; x++) {
++						uint32_t v = colscore[x];
++						if (v > t1) {
++							t3 = t2; x3 = x2; t2 = t1; x2 = x1; t1 = v; x1 = x;
++						} else if (v > t2) {
++							t3 = t2; x3 = x2; t2 = v; x2 = x;
++						} else if (v > t3) {
++							t3 = v; x3 = x;
++						}
++					}
++					IOLog("SWEET FB: colprof swap %u rows %u top %u@%u %u@%u %u@%u\n",
++					    swapid, (H + 1) / 2, t1, x1, t2, x2, t3, x3);
++					/* 48x86 RGB565 thumbnail of the presented surface. */
++					const uint32_t TW = 48, TH = 86;
++					static const char hx[] = "0123456789abcdef";
++					for (uint32_t r = 0; r < TH; r++) {
++						uint32_t y = (r * H + H / 2) / TH;
++						const uint32_t *row = (const uint32_t *)(surf + (uintptr_t)y * bpr);
++						for (uint32_t half = 0; half < 2; half++) {
++							char line[128];
++							uint32_t o = 0;
++							for (uint32_t c = half * 24; c < half * 24 + 24; c++) {
++								uint32_t x = (c * W + W / 2) / TW;
++								uint32_t p = row[x];
++								uint32_t b = p & 0xff, g = (p >> 8) & 0xff, rr = (p >> 16) & 0xff;
++								uint32_t v = ((rr >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
++								line[o++] = hx[(v >> 12) & 15];
++								line[o++] = hx[(v >> 8) & 15];
++								line[o++] = hx[(v >> 4) & 15];
++								line[o++] = hx[v & 15];
++								line[o++] = ' ';
+ 							}
+-							if (d > bestd) { bestd = d; bestx = x; }
++							line[o] = 0;
++							IOLog("SWEET FB: th %u %u %s\n", r, half, line);
+ 						}
+-						IOLog("SWEET FB: probe swap %u row %u seam x=%u of %u d=%u\n",
+-						    swapid, rows[r], bestx, s->width, bestd);
+ 					}
+ 				}
+ 			}
