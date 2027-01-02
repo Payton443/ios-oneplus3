@@ -1,0 +1,61 @@
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 15:23:04.861075300 +0800
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 15:23:05.526184800 +0800
+@@ -435,6 +435,10 @@
+ 	IOLog("SWEET FB: AppleCLCD %ux%u stride %u at 0x%llx, default surface %u, presented as %ux%u%s\n",
+ 	    fWidth, fHeight, fRowBytes, fPhys, fSurface->id, fLogicalW, fLogicalH,
+ 	    fScaled ? ", scaled to the 24 bpp panel" : "");
++	IOLog("SWEET FB: geometry video %ux%u depth %u stride %u phys 0x%llx | panel %ux%u stride %u | surface %ux%u stride %u | logical %ux%u off %d,%d scaled %d\n",
++	    video.v_width, video.v_height, video.v_depth, video.v_rowBytes, video.v_baseAddr,
++	    fPanelW, fPanelH, fPanelStride, fWidth, fHeight, fRowBytes, fLogicalW, fLogicalH,
++	    fOffX, fOffY, fScaled ? 1 : 0);
+ 	return true;
+ }
+ 
+@@ -860,6 +864,47 @@
+ 			    get32(rec, 0x50), mask, layer, id, s ? s->width : 0, s ? s->height : 0,
+ 			    s ? s->pixelFormat : 0, sx, sy, get32(a, 8), get32(a, 12), dx, dy, w, h);
+ 		}
++		/* Oneplus3 display offset probe: the steady mask==1 frames (never
++		 * logged above) carry a rect as well; show it for a few of them. */
++		if (!odd && layer == 0) {
++			static uint32_t steady_logged;
++			if (steady_logged < 16 && get32(rec, 0x50) > 40) {
++				steady_logged++;
++				IOLog("SWEET FB: steady swap %u mask 0x%x surface %u off %u bpr %u a %d,%d %ux%u b %d,%d %dx%d\n",
++				    get32(rec, 0x50), mask, id, s ? s->offset : 0,
++				    s ? s->bytesPerRow : 0, sx, sy, get32(a, 8), get32(a, 12), dx, dy, w, h);
++			}
++			/* Find the brightest vertical seam in the surface itself
++			 * (a wrapped frame shows a column discontinuity). */
++			static uint32_t probe_done, probe_swap;
++			uint32_t swapid = get32(rec, 0x50);
++			if (s != NULL && s->width == 750 && s->height == 1334 &&
++			    s->bytesPerRow >= 750 * 4 && s->offset == 0 &&
++			    ((probe_done == 0 && swapid > 200) ||
++			     (probe_done == 1 && swapid > probe_swap + 800 && swapid > 1000))) {
++				probe_done++;
++				probe_swap = swapid;
++				uintptr_t surf = s->kernelAddress();
++				if (surf != 0) {
++					static const uint32_t rows[3] = { 300, 700, 1100 };
++					for (unsigned r = 0; r < 3; r++) {
++						const uint32_t *row = (const uint32_t *)(surf + (uintptr_t)rows[r] * s->bytesPerRow);
++						uint32_t bestx = 0, bestd = 0;
++						for (uint32_t x = 8; x < 742; x++) {
++							uint32_t a2 = row[x - 4], b2 = row[x + 4];
++							uint32_t d = 0;
++							for (unsigned sh = 0; sh < 32; sh += 8) {
++								int v = (int)((b2 >> sh) & 0xff) - (int)((a2 >> sh) & 0xff);
++								d += (uint32_t)(v < 0 ? -v : v);
++							}
++							if (d > bestd) { bestd = d; bestx = x; }
++						}
++						IOLog("SWEET FB: probe swap %u row %u seam x=%u of %u d=%u\n",
++						    swapid, rows[r], bestx, s->width, bestd);
++					}
++				}
++			}
++		}
+ 		if (sweet_fb_swaps_logged < 16) {
+ 			sweet_fb_swaps_logged++;
+ 			IOLog("SWEET FB: swap %u layer %u surface %u %ux%u fmt 0x%x bpr %u a %d,%d %ux%u b %d,%d %dx%d\n",
