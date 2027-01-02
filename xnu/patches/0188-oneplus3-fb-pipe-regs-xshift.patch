@@ -1,0 +1,96 @@
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
+@@ -140,6 +140,7 @@
+ 	bool          fBlanked;         /* display asleep: swaps are kept, not shown */
+ 	/* Pixel 1: fPhys..fRowBytes describe the 750x1334 RAM surface, these the panel */
+ 	bool          fScaled;
++	int32_t       fXShift;          /* sweetfb_xshift: picture shifted left in the panel buffer */
+ 	uintptr_t     fPanel;
+ 	uint32_t      fPanelW, fPanelH, fPanelStride;
+ 	IOBufferMemoryDescriptor *fShadow;
+@@ -468,6 +469,14 @@
+ 	fHeight = SWEET_FB_P1_H;
+ 	fRowBytes = SWEET_FB_P1_STRIDE;
+ 	fScaled = true;
++	int32_t xs = 0;
++	if (PE_parse_boot_argn("sweetfb_xshift", &xs, sizeof(xs)) && xs != 0) {
++		xs %= (int32_t)fPanelW;
++		if (xs < 0) {
++			xs += (int32_t)fPanelW;
++		}
++		fXShift = xs;
++	}
+ 	return true;
+ }
+ 
+@@ -519,7 +528,24 @@
+ 			}
+ 			last = ly;
+ 		}
+-		memcpy((void *)(fPanel + (uint64_t)y * fPanelStride + (uint64_t)x0 * 3), fOut, (size_t)n * 3);
++		if (fXShift == 0) {
++			memcpy((void *)(fPanel + (uint64_t)y * fPanelStride + (uint64_t)x0 * 3), fOut, (size_t)n * 3);
++		} else {
++			/* sweetfb_xshift=N: put panel column c at buffer column c - N (mod W),
++			 * compensating a display pipeline that shows the buffer shifted right. */
++			int32_t dc = (int32_t)x0 - fXShift;
++			dc %= (int32_t)fPanelW;
++			if (dc < 0) {
++				dc += (int32_t)fPanelW;
++			}
++			uint32_t d = (uint32_t)dc;
++			uint32_t first = MIN(n, fPanelW - d);
++			uint8_t *prow = (uint8_t *)(fPanel + (uint64_t)y * fPanelStride);
++			memcpy(prow + (uint64_t)d * 3, fOut, (size_t)first * 3);
++			if (first < n) {
++				memcpy(prow, fOut + (size_t)first * 3, (size_t)(n - first) * 3);
++			}
++		}
+ 	}
+ }
+ 
+@@ -819,6 +845,26 @@
+ 	IOLog("SWEET FB: display %s\n", on ? "on" : "off");
+ }
+ 
++/* OnePlus 3 display offset probe: dump a block of a display-pipeline register
++ * page (MDP VIG0/LM0/CTL0, DSI0) as the bootloader left it configured. */
++static void
++sweet_dump_pipe_regs(const char *tag, uint64_t pa, uint32_t firstw, uint32_t lastw)
++{
++	volatile uint32_t *r = (volatile uint32_t *)ml_io_map_wcomb((vm_offset_t)(pa & ~(uint64_t)PAGE_MASK), PAGE_SIZE);
++	if (r == 0) {
++		IOLog("SWEET FB: regs %s map failed\n", tag);
++		return;
++	}
++	r += (pa & PAGE_MASK) / 4;
++	for (uint32_t w = firstw; w < lastw; w += 8) {
++		if (w + 8 > 1024) {
++			break;
++		}
++		IOLog("SWEET FB: regs %s %03x: %08x %08x %08x %08x %08x %08x %08x %08x\n", tag, w * 4,
++		    r[w], r[w + 1], r[w + 2], r[w + 3], r[w + 4], r[w + 5], r[w + 6], r[w + 7]);
++	}
++}
++
+ void
+ AppleCLCD::present(const uint8_t *rec)
+ {
+@@ -884,6 +930,17 @@
+ 			     (probe_done == 1 && swapid > probe_swap + 800 && swapid > 1000))) {
+ 				probe_done++;
+ 				probe_swap = swapid;
++				static bool pipe_dumped;
++				if (!pipe_dumped) {
++					pipe_dumped = true;
++					IOLog("SWEET FB: pipe dump xshift %d panel 0x%llx stride %u\n",
++					    fXShift, (unsigned long long)fPhys, fPanelStride);
++					sweet_dump_pipe_regs("mdp", 0x901000, 0, 8);
++					sweet_dump_pipe_regs("ctl0", 0x902000, 0, 24);
++					sweet_dump_pipe_regs("lm0", 0x903000, 0, 104);
++					sweet_dump_pipe_regs("vig0", 0x905000, 0, 104);
++					sweet_dump_pipe_regs("dsi0", 0x994000, 0, 128);
++				}
+ 				uintptr_t surf = s->kernelAddress();
+ 				if (surf != 0) {
+ 					const uint32_t W = s->width, H = s->height, bpr = s->bytesPerRow;
