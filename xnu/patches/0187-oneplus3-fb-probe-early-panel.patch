@@ -1,5 +1,5 @@
---- a/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:40:07.391751600 +0800
-+++ b/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:40:08.042276000 +0800
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:54:11.740931500 +0800
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:54:12.486042600 +0800
 @@ -880,7 +880,7 @@
  			uint32_t swapid = get32(rec, 0x50);
  			if (s != NULL && s->width == 750 && s->height == 1334 &&
@@ -20,7 +20,7 @@
 +							pscore[x] = 0;
 +						}
 +						for (uint32_t y = 0; y < fPanelH; y += 8) {
-+							const uint8_t *row = fPanel + (uintptr_t)y * fPanelStride;
++							const uint8_t *row = (const uint8_t *)(fPanel + (uintptr_t)y * fPanelStride);
 +							for (uint32_t x = 1; x < fPanelW; x++) {
 +								const uint8_t *p = row + x * 3;
 +								const uint8_t *q = p - 3;
@@ -45,7 +45,7 @@
 +						    swapid, (fPanelH + 7) / 8, q1, px1, q2, px2, q3, px3);
 +						for (uint32_t r = 0; r < TH; r++) {
 +							uint32_t y = (r * fPanelH + fPanelH / 2) / TH;
-+							const uint8_t *row = fPanel + (uintptr_t)y * fPanelStride;
++							const uint8_t *row = (const uint8_t *)(fPanel + (uintptr_t)y * fPanelStride);
 +							for (uint32_t half = 0; half < 2; half++) {
 +								char line[128];
 +								uint32_t o = 0;
