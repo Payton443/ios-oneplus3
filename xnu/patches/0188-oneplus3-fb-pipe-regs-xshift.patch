@@ -87,7 +87,7 @@
 +					    fXShift, (unsigned long long)fPhys, fPanelStride);
 +					sweet_dump_pipe_regs("mdp", 0x901000, 0, 8);
 +					sweet_dump_pipe_regs("ctl0", 0x902000, 0, 24);
-+					sweet_dump_pipe_regs("lm0", 0x903000, 0, 104);
++					sweet_dump_pipe_regs("lm0", 0x945000, 0, 104);
 +					sweet_dump_pipe_regs("vig0", 0x905000, 0, 104);
 +					sweet_dump_pipe_regs("dsi0", 0x994000, 0, 128);
 +				}
