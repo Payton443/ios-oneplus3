@@ -1,0 +1,70 @@
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:40:07.391751600 +0800
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:40:08.042276000 +0800
+@@ -880,7 +880,7 @@
+ 			uint32_t swapid = get32(rec, 0x50);
+ 			if (s != NULL && s->width == 750 && s->height == 1334 &&
+ 			    s->bytesPerRow >= 750 * 4 && s->offset == 0 &&
+-			    ((probe_done == 0 && swapid > 200) ||
++			    ((probe_done == 0 && swapid >= 40) ||
+ 			     (probe_done == 1 && swapid > probe_swap + 800 && swapid > 1000))) {
+ 				probe_done++;
+ 				probe_swap = swapid;
+@@ -938,6 +938,58 @@
+ 							IOLog("SWEET FB: th %u %u %s\n", r, half, line);
+ 						}
+ 					}
++					/* Same profile/thumbnail from the panel buffer (24 bpp BGR). */
++					if (fPanel != NULL && fPanelStride >= fPanelW * 3) {
++						static uint32_t pscore[1080];
++						for (uint32_t x = 0; x < fPanelW; x++) {
++							pscore[x] = 0;
++						}
++						for (uint32_t y = 0; y < fPanelH; y += 8) {
++							const uint8_t *row = fPanel + (uintptr_t)y * fPanelStride;
++							for (uint32_t x = 1; x < fPanelW; x++) {
++								const uint8_t *p = row + x * 3;
++								const uint8_t *q = p - 3;
++								uint32_t d = (uint32_t)(p[0] > q[0] ? p[0] - q[0] : q[0] - p[0]) +
++								    (uint32_t)(p[1] > q[1] ? p[1] - q[1] : q[1] - p[1]) +
++								    (uint32_t)(p[2] > q[2] ? p[2] - q[2] : q[2] - p[2]);
++								pscore[x] += d;
++							}
++						}
++						uint32_t q1 = 0, q2 = 0, q3 = 0, px1 = 0, px2 = 0, px3 = 0;
++						for (uint32_t x = 1; x < fPanelW; x++) {
++							uint32_t v = pscore[x];
++							if (v > q1) {
++								q3 = q2; px3 = px2; q2 = q1; px2 = px1; q1 = v; px1 = x;
++							} else if (v > q2) {
++								q3 = q2; px3 = px2; q2 = v; px2 = x;
++							} else if (v > q3) {
++								q3 = v; px3 = x;
++							}
++						}
++						IOLog("SWEET FB: panelprof swap %u rows %u top %u@%u %u@%u %u@%u\n",
++						    swapid, (fPanelH + 7) / 8, q1, px1, q2, px2, q3, px3);
++						for (uint32_t r = 0; r < TH; r++) {
++							uint32_t y = (r * fPanelH + fPanelH / 2) / TH;
++							const uint8_t *row = fPanel + (uintptr_t)y * fPanelStride;
++							for (uint32_t half = 0; half < 2; half++) {
++								char line[128];
++								uint32_t o = 0;
++								for (uint32_t c = half * 24; c < half * 24 + 24; c++) {
++									uint32_t x = (c * fPanelW + fPanelW / 2) / TW;
++									const uint8_t *p = row + x * 3;
++									uint32_t v = (((uint32_t)p[2] >> 3) << 11) |
++									    (((uint32_t)p[1] >> 2) << 5) | ((uint32_t)p[0] >> 3);
++									line[o++] = hx[(v >> 12) & 15];
++									line[o++] = hx[(v >> 8) & 15];
++									line[o++] = hx[(v >> 4) & 15];
++									line[o++] = hx[v & 15];
++									line[o++] = ' ';
++								}
++								line[o] = 0;
++								IOLog("SWEET FB: pth %u %u %s\n", r, half, line);
++							}
++						}
++					}
+ 				}
+ 			}
+ 		}
