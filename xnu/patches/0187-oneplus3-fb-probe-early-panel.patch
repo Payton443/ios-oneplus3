@@ -1,5 +1,5 @@
---- a/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:54:11.740931500 +0800
-+++ b/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 16:54:12.486042600 +0800
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 17:31:48.430077900 +0800
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp	2027-01-02 17:31:49.000733000 +0800
 @@ -880,7 +880,7 @@
  			uint32_t swapid = get32(rec, 0x50);
  			if (s != NULL && s->width == 750 && s->height == 1334 &&
@@ -14,7 +14,7 @@
  						}
  					}
 +					/* Same profile/thumbnail from the panel buffer (24 bpp BGR). */
-+					if (fPanel != NULL && fPanelStride >= fPanelW * 3) {
++					if (fPanel != 0 && fPanelStride >= fPanelW * 3) {
 +						static uint32_t pscore[1080];
 +						for (uint32_t x = 0; x < fPanelW; x++) {
 +							pscore[x] = 0;
